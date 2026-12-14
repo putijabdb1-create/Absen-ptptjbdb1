@@ -423,6 +423,7 @@
 #jadwalMatrix tr:nth-child(even) td:first-child{background:#f8fafc}#jadwalMatrix .tech-name{font-weight:700;color:#0f172a;font-size:9px}#jadwalMatrix .tech-meta{font-size:8px;color:#64748b;margin-top:2px}
 .jadwal-cell .jadwal-chip{display:block;width:100%;padding:4px 2px;font-size:8px}
 .jadwal-chip.MASUK{background:#d1fae5;color:#047857;border-color:#6ee7b7}.jadwal-chip.MS{background:#111827;color:#fff;border-color:#111827}.jadwal-chip.LIBUR{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}.jadwal-chip.CUTI{background:#dbeafe;color:#1d4ed8;border-color:#93c5fd}.jadwal-chip.IZIN{background:#fef3c7;color:#92400e;border-color:#fcd34d}.jadwal-chip.SAKIT{background:#f3e8ff;color:#7e22ce;border-color:#d8b4fe}
+.jadwal-cell.pending-save{outline:2px dashed #d97706;outline-offset:-2px;background:#fffbeb!important}.jadwal-save-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:9px 11px;border:1px solid #f59e0b;background:#fffbeb;border-radius:9px;font-size:12px}.jadwal-save-bar span{margin-right:auto;font-weight:600;color:#92400e}.jadwal-save-bar button{border:0;border-radius:7px;padding:7px 12px;cursor:pointer;font-weight:600}.jadwal-save-bar button:last-child{background:#0f766e;color:#fff}.jadwal-save-bar button:first-of-type{background:#e5e7eb;color:#334155}
 #jadwalCellEditor{position:fixed;z-index:99999;display:none;width:190px;padding:9px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px #0f172a33}
 .jadwal-pop-title{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:700;margin-bottom:3px}
 .jadwal-pop-title button{width:22px!important;height:22px;padding:0!important;margin:0!important;background:#e2e8f0!important;color:#334155!important}
@@ -432,7 +433,7 @@
 
 @media(max-width:700px){.jadwal-toolbar{grid-template-columns:1fr 1fr}.jadwal-toolbar .wide{grid-column:1/-1}.jadwal-matrix-scroll{max-height:65vh}#jadwalMatrix th:first-child,#jadwalMatrix td:first-child{min-width:145px;max-width:145px}}
 
-</style>
+.jadwal-export-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.jadwal-export-actions button{border:0;border-radius:7px;padding:8px 13px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer}.jadwal-export-actions button+button{background:#2563eb}</style>
 </head>
 <body>
   <div class="wrapper">
@@ -493,6 +494,15 @@
           </div>
           <div class="jadwal-legend"><span class="jadwal-chip MASUK">↓ MASUK</span><span class="jadwal-chip MS">MS</span><span class="jadwal-chip LIBUR">LIBUR</span><span class="jadwal-chip CUTI">CUTI</span><span class="jadwal-chip IZIN">IZIN</span><span class="jadwal-chip SAKIT">SAKIT</span><span>• Klik sel untuk edit jadwal</span></div>
           <div class="jadwal-mode"><button type="button" id="jadwalReviewBtn" class="active" onclick="jadwalSetMode_('review')">Review</button><button type="button" id="jadwalEditBtn" onclick="jadwalSetMode_('edit')">Edit</button></div>
+          <div class="jadwal-export-actions">
+            <button type="button" onclick="jadwalDownloadPDF_()">⬇ Download PDF</button>
+            <button type="button" onclick="jadwalDownloadExcel_()">⬇ Download Excel (CSV)</button>
+          </div>
+          <div id="jadwalSaveBar" class="jadwal-save-bar" style="display:none">
+            <span id="jadwalPendingInfo">0 perubahan belum disimpan</span>
+            <button type="button" id="jadwalDiscardBtn" onclick="jadwalBuangPerubahan_()">Batalkan Perubahan</button>
+            <button type="button" id="jadwalSaveBtn" onclick="jadwalSimpanPerubahan_()">Simpan Perubahan</button>
+          </div>
           <div class="jadwal-search"><input id="jadwalCari" placeholder="Cari nama atau NIK..." oninput="jadwalRenderMatrix_()"><button type="button" class="btn" style="width:auto;margin:0;padding:7px 12px;background:#e2e8f0;color:#334155" onclick="jadwalResetFilter_()">Unit</button><span id="jadwalJumlahTeknisi">0 teknisi</span></div>
           <div id="jadwalMsg" class="small" style="margin:6px 0"></div>
           <div class="jadwal-matrix-scroll"><table id="jadwalMatrix"></table></div>
@@ -1800,7 +1810,7 @@ function kirimAbsensi(mode) {
 
 
   // ================= MODUL JADWAL TEKNISI V2 - MATRIX BULANAN =================
-  let jadwalRowsCache=[], jadwalMode_='review', jadwalEditing_={};
+  let jadwalRowsCache=[], jadwalMode_='review', jadwalEditing_={}, jadwalPending_={};
   const JADWAL_GROUPS_={"CMI-NJG":["CMI","NJG"],"BTJ-CLL-GNH":["BTJ","CLL","GNH"],"ALL":["CMI","NJG","BTJ","CLL","GNH"]};
   function jadwalBulanDefault_(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");}
   function jadwalAreaNorm_(v){return String(v||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean).map(x=>x==="BT"?"BTJ":x);}
@@ -1812,14 +1822,14 @@ function kirimAbsensi(mode) {
     panel.style.display='block';panel.scrollIntoView({behavior:'smooth',block:'start'});jadwalInitFilter_();muatJadwalBulanan();
   }
   function tutupModulJadwal(){document.getElementById('modulJadwalTeknisi').style.display='none';[...document.getElementById('adminDashboard').children].forEach(el=>{if(el.dataset.jadwalOldDisplay!==undefined){el.style.display=el.dataset.jadwalOldDisplay;delete el.dataset.jadwalOldDisplay;}});jadwalTutupEditor_();}
-  function jadwalInitFilter_(){const b=document.getElementById('jadwalBulan');if(!b.value)b.value=jadwalBulanDefault_();const div=document.getElementById('jadwalDivisi'),old=div.value;const vals=[...new Set(USERS.filter(u=>u.divisi&&u.divisi.indexOf('TEKNISI_')===0).map(u=>u.divisi))].sort();div.innerHTML='<option value="ALL">SEMUA DIVISI</option>'+vals.map(v=>'<option value="'+jadwalEsc_(v)+'">'+jadwalEsc_(v.replace('TEKNISI_',''))+'</option>').join('');div.value=vals.includes(old)?old:'ALL';['jadwalBulan','jadwalDivisi','jadwalGroup'].forEach(id=>document.getElementById(id).onchange=muatJadwalBulanan);}
+  function jadwalInitFilter_(){const b=document.getElementById('jadwalBulan');if(!b.value)b.value=jadwalBulanDefault_();const div=document.getElementById('jadwalDivisi'),old=div.value;const vals=[...new Set(USERS.filter(u=>u.divisi&&u.divisi.indexOf('TEKNISI_')===0).map(u=>u.divisi))].sort();div.innerHTML='<option value="ALL">SEMUA DIVISI</option>'+vals.map(v=>'<option value="'+jadwalEsc_(v)+'">'+jadwalEsc_(v.replace('TEKNISI_',''))+'</option>').join('');div.value=vals.includes(old)?old:'ALL';['jadwalBulan','jadwalDivisi','jadwalGroup'].forEach(id=>document.getElementById(id).onchange=()=>{if(Object.keys(jadwalPending_).length&&!confirm('Ada perubahan jadwal yang belum disimpan. Buang perubahan tersebut dan lanjutkan?')){muatJadwalBulanan();return;}jadwalPending_={};jadwalUpdateSaveBar_();muatJadwalBulanan();});}
   function jadwalTeknisiTampil_(){const group=JADWAL_GROUPS_[document.getElementById('jadwalGroup').value]||JADWAL_GROUPS_.ALL,div=document.getElementById('jadwalDivisi').value,q=(document.getElementById('jadwalCari').value||'').toLowerCase();return USERS.filter(u=>u.divisi&&u.divisi.indexOf('TEKNISI_')===0&&(div==='ALL'||u.divisi===div)&&jadwalAreaNorm_(u.defaultArea).some(a=>group.includes(a))&&(!q||(u.nama+' '+u.nik).toLowerCase().includes(q))).sort((a,b)=>a.nama.localeCompare(b.nama));}
   function jadwalResetFilter_(){document.getElementById('jadwalCari').value='';jadwalRenderMatrix_();}
   function jadwalSetMode_(m){jadwalMode_=m;document.getElementById('jadwalReviewBtn').classList.toggle('active',m==='review');document.getElementById('jadwalEditBtn').classList.toggle('active',m==='edit');jadwalRenderMatrix_();}
   function jadwalGeserBulan_(n){const el=document.getElementById('jadwalBulan');if(!el.value)el.value=jadwalBulanDefault_();const [y,m]=el.value.split('-').map(Number),d=new Date(y,m-1+n,1);el.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');muatJadwalBulanan();}
   function jadwalKunci_(nik,tanggal){return nik+'|'+tanggal;}
   function muatJadwalBulanan(){const bulan=document.getElementById('jadwalBulan').value;if(!bulan)return Promise.resolve();document.getElementById('jadwalMsg').textContent='Memuat jadwal...';return fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalGet',bulan})}).then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||'Gagal memuat jadwal');jadwalRowsCache=res.rows||[];jadwalRenderMatrix_();document.getElementById('jadwalMsg').textContent='Jadwal '+bulan+' berhasil dimuat.';}).catch(err=>{document.getElementById('jadwalMsg').textContent='Gagal memuat jadwal: '+err.message;});}
-  function jadwalRenderMatrix_(){const bulan=document.getElementById('jadwalBulan').value||jadwalBulanDefault_(),[y,m]=bulan.split('-').map(Number),last=new Date(y,m,0).getDate(),users=jadwalTeknisiTampil_(),map={};jadwalRowsCache.forEach(r=>map[jadwalKunci_(r.nik,r.tanggal)]=r);document.getElementById('jadwalJumlahTeknisi').textContent=users.length+' teknisi';let h='<thead><tr><th>Teknisi</th>';const hari=['Min','Sen','Sel','Rab','Kam','Jum','Sab'];for(let d=1;d<=last;d++){const dt=new Date(y,m-1,d);h+='<th>'+hari[dt.getDay()]+'<br>'+d+'</th>';}h+='</tr></thead><tbody>';users.forEach(u=>{h+='<tr><td><div class="tech-name">'+jadwalEsc_(u.nama)+'</div><div class="tech-meta">'+jadwalEsc_(u.nik)+' · '+jadwalEsc_(u.divisi.replace('TEKNISI_',''))+'</div></td>';for(let d=1;d<=last;d++){const t=bulan+'-'+String(d).padStart(2,'0'),r=map[jadwalKunci_(u.nik,t)],status=r?r.status:'',label=status==='MASUK'?'↓ MASUK':status==='MS'?'MS':status||'—',cls=status||'';h+='<td class="jadwal-cell" '+(jadwalMode_==='edit'?'onclick="jadwalBukaEditor_(this.dataset.nik,this.dataset.nama,this.dataset.tanggal,this)" data-nik="'+jadwalEsc_(u.nik)+'" data-nama="'+jadwalEsc_(u.nama)+'" data-tanggal="'+t+'"':'')+' title="'+(r?jadwalEsc_(r.status):'Belum diatur')+'"><span class="jadwal-chip '+cls+'">'+label+'</span></td>';}h+='</tr>';});h+='</tbody>';document.getElementById('jadwalMatrix').innerHTML=h;}
+  function jadwalRenderMatrix_(){const bulan=document.getElementById('jadwalBulan').value||jadwalBulanDefault_(),[y,m]=bulan.split('-').map(Number),last=new Date(y,m,0).getDate(),users=jadwalTeknisiTampil_(),map={};jadwalRowsCache.forEach(r=>map[jadwalKunci_(r.nik,r.tanggal)]=r);document.getElementById('jadwalJumlahTeknisi').textContent=users.length+' teknisi';let h='<thead><tr><th>Teknisi</th>';const hari=['Min','Sen','Sel','Rab','Kam','Jum','Sab'];for(let d=1;d<=last;d++){const dt=new Date(y,m-1,d);h+='<th>'+hari[dt.getDay()]+'<br>'+d+'</th>';}h+='</tr></thead><tbody>';users.forEach(u=>{h+='<tr><td><div class="tech-name">'+jadwalEsc_(u.nama)+'</div><div class="tech-meta">'+jadwalEsc_(u.nik)+' · '+jadwalEsc_(u.divisi.replace('TEKNISI_',''))+'</div></td>';for(let d=1;d<=last;d++){const t=bulan+'-'+String(d).padStart(2,'0'),key=jadwalKunci_(u.nik,t),r=map[key],pending=jadwalPending_[key],status=pending?pending.status:(r?r.status:''),label=status==='MASUK'?'↓ MASUK PAGI':status==='MS'?'↓ MASUK SIANG':status||'—',cls=status||'',pendingCls=pending?' pending-save':'';h+='<td class="jadwal-cell'+pendingCls+'" '+(jadwalMode_==='edit'?'onclick="jadwalBukaEditor_(this.dataset.nik,this.dataset.nama,this.dataset.tanggal,this)" data-nik="'+jadwalEsc_(u.nik)+'" data-nama="'+jadwalEsc_(u.nama)+'" data-tanggal="'+t+'"':'')+' title="'+(pending?'Belum disimpan':(r?jadwalEsc_(r.status):'Belum diatur'))+'"><span class="jadwal-chip '+cls+'">'+label+'</span></td>';}h+='</tr>';});h+='</tbody>';document.getElementById('jadwalMatrix').innerHTML=h;}
   function jadwalBukaEditor_(nik,nama,tanggal,cell){
     if(jadwalMode_!=='edit')return;
     const u=USERS.find(x=>x.nik===nik),r=jadwalRowsCache.find(x=>x.nik===nik&&x.tanggal===tanggal);
@@ -1834,18 +1844,85 @@ function kirimAbsensi(mode) {
     if(top+h>window.innerHeight-8)top=Math.max(8,rect.top-h-4);
     el.style.left=Math.max(8,left)+'px';el.style.top=Math.max(8,top)+'px';
   }
+
+  function jadwalUpdateSaveBar_(){
+    const count=Object.keys(jadwalPending_).length,bar=document.getElementById('jadwalSaveBar');
+    bar.style.display=count?'flex':'none';
+    document.getElementById('jadwalPendingInfo').textContent=count+' perubahan belum disimpan';
+  }
   function jadwalPilihStatus_(status){
     const e=jadwalEditing_;if(!e.nik)return;
+    status=String(status||'').toUpperCase();
     const preset=status==='MASUK'?['08:00','17:00']:status==='MS'?['13:00','21:00']:['',''];
-    const item={tanggal:e.tanggal,nik:e.nik,nama:e.nama,divisi:e.divisi,area:e.area,status,jamMulai:preset[0],jamSelesai:preset[1],pola:'MANUAL'};
-    document.getElementById('jadwalMsg').textContent='Menyimpan jadwal...';
-    fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalSave',items:[item],editor:currentAdmin?currentAdmin.nama:'Admin/SPV'})})
-    .then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||'Gagal menyimpan');jadwalTutupEditor_();document.getElementById('jadwalMsg').textContent=res.message||'Jadwal tersimpan';return muatJadwalBulanan();})
-    .catch(err=>document.getElementById('jadwalMsg').textContent='Gagal menyimpan: '+err.message);
+    const item={tanggal:e.tanggal,nik:e.nik,nama:e.nama,divisi:e.divisi,area:e.area,status:status,jamMulai:preset[0],jamSelesai:preset[1],pola:'MANUAL'};
+    jadwalPending_[jadwalKunci_(e.nik,e.tanggal)]=item;
+    jadwalTutupEditor_();
+    jadwalUpdateSaveBar_();
+    jadwalRenderMatrix_();
+    document.getElementById('jadwalMsg').textContent='Perubahan masih sementara. Klik Simpan Perubahan agar tersimpan.';
+  }
+  function jadwalBuangPerubahan_(){
+    if(!Object.keys(jadwalPending_).length)return;
+    if(!confirm('Batalkan semua perubahan jadwal yang belum disimpan?'))return;
+    jadwalPending_={};jadwalUpdateSaveBar_();jadwalRenderMatrix_();
+    document.getElementById('jadwalMsg').textContent='Perubahan yang belum disimpan dibatalkan.';
+  }
+  function jadwalSimpanPerubahan_(){
+    const items=Object.values(jadwalPending_);if(!items.length)return;
+    const btn=document.getElementById('jadwalSaveBtn'),msg=document.getElementById('jadwalMsg');
+    btn.disabled=true;btn.textContent='Menyimpan...';msg.textContent='Menyimpan '+items.length+' perubahan jadwal...';
+    fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalSave',items:items,editor:(typeof currentAdmin!=='undefined'&&currentAdmin)?currentAdmin.nama:'Admin/SPV'})})
+    .then(async r=>{const raw=await r.text();let res;try{res=JSON.parse(raw);}catch(_){throw new Error('Server tidak mengirim JSON. Periksa Code.gs dan deployment Web App.');}if(!r.ok)throw new Error('HTTP '+r.status);if(!res.ok)throw new Error(res.error||'Server menolak penyimpanan.');return res;})
+    .then(res=>{
+      jadwalPending_={};jadwalUpdateSaveBar_();
+      msg.textContent=res.message||items.length+' perubahan berhasil disimpan.';
+      return muatJadwalBulanan();
+    })
+    .then(()=>{msg.textContent='Perubahan tersimpan. Jadwal lain yang tidak diedit tetap seperti semula.';})
+    .catch(err=>{msg.textContent='GAGAL SIMPAN: '+err.message+' — perubahan sementara tetap ditahan, belum dibuang.';})
+    .finally(()=>{btn.disabled=false;btn.textContent='Simpan Perubahan';});
   }
   function jadwalTutupEditor_(){document.getElementById('jadwalCellEditor').style.display='none';}
   function analisaJadwalBulanan(){const bulan=document.getElementById('jadwalBulan').value;if(!bulan)return;const [y,m]=bulan.split('-').map(Number),from=bulan+'-01',to=bulan+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),wrap=document.getElementById('jadwalAnalisaWrap');wrap.innerHTML='<div class="small">Menganalisa...</div>';fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalAnalyze',from,to})}).then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||'Analisa gagal');if(!res.rows.length){wrap.innerHTML='<div class="small">Belum ada jadwal untuk dianalisa.</div>';return;}let h='<table><thead><tr><th>Tanggal</th><th>Nama</th><th>Jadwal</th><th>Aktual</th><th>Hasil</th></tr></thead><tbody>';res.rows.forEach(r=>h+='<tr><td>'+jadwalEsc_(r.tanggal)+'</td><td>'+jadwalEsc_(r.nama)+'</td><td>'+jadwalEsc_(r.jadwal)+'</td><td>'+jadwalEsc_(r.aktual||'-')+'</td><td>'+jadwalEsc_(r.hasil)+'</td></tr>');wrap.innerHTML=h+'</tbody></table>';}).catch(err=>wrap.textContent='Analisa gagal: '+err.message);}
-  window.bukaModulJadwal=bukaModulJadwal;window.tutupModulJadwal=tutupModulJadwal;window.muatJadwalBulanan=muatJadwalBulanan;window.analisaJadwalBulanan=analisaJadwalBulanan;window.jadwalGeserBulan_=jadwalGeserBulan_;window.jadwalSetMode_=jadwalSetMode_;window.jadwalRenderMatrix_=jadwalRenderMatrix_;window.jadwalBukaEditor_=jadwalBukaEditor_;window.jadwalSimpanCell_=jadwalSimpanCell_;window.jadwalTutupEditor_=jadwalTutupEditor_;window.jadwalResetFilter_=jadwalResetFilter_;
+
+  function jadwalPastikanSiapDownload_(){
+    if(Object.keys(jadwalPending_).length){
+      alert('Masih ada perubahan jadwal yang belum disimpan. Klik Simpan Perubahan terlebih dahulu sebelum download.');
+      return false;
+    }
+    return true;
+  }
+  function jadwalDataExport_(){
+    const bulan=document.getElementById('jadwalBulan').value||jadwalBulanDefault_();
+    const users=jadwalTeknisiTampil_(),map={};
+    jadwalRowsCache.forEach(r=>map[jadwalKunci_(r.nik,r.tanggal)]=r);
+    const [y,m]=bulan.split('-').map(Number),last=new Date(y,m,0).getDate();
+    const days=Array.from({length:last},(_,i)=>i+1);
+    const rows=users.map(u=>({nama:u.nama,nik:u.nik,divisi:u.divisi.replace('TEKNISI_',''),
+      cells:days.map(d=>{const date=bulan+'-'+String(d).padStart(2,'0'),r=map[jadwalKunci_(u.nik,date)];return !r?'':r.status==='MASUK'?'MASUK PAGI (08:00-17:00)':r.status==='MS'?'MASUK SIANG (13:00-21:00)':r.status;})}));
+    const gs=document.getElementById('jadwalGroup'),ds=document.getElementById('jadwalDivisi');
+    return {bulan,days,rows,group:gs.options[gs.selectedIndex]?.text||gs.value,divisi:ds.options[ds.selectedIndex]?.text||ds.value};
+  }
+  function jadwalDownloadExcel_(){
+    if(!jadwalPastikanSiapDownload_())return;
+    const d=jadwalDataExport_(),matrix=[['Nama Teknisi','NIK','Divisi',...d.days.map(x=>'Tanggal '+x)],...d.rows.map(r=>[r.nama,r.nik,r.divisi,...r.cells])];
+    const csv='\uFEFF'+matrix.map(row=>row.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='Jadwal_Teknisi_'+d.bulan+'_'+d.group.replace(/[^A-Za-z0-9-]/g,'_')+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function jadwalDownloadPDF_(){
+    if(!jadwalPastikanSiapDownload_())return;
+    const d=jadwalDataExport_(),label=new Date(Number(d.bulan.slice(0,4)),Number(d.bulan.slice(5,7))-1,1).toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+    const table=document.getElementById('jadwalMatrix').outerHTML,w=window.open('','_blank');
+    if(!w){alert('Popup diblokir browser. Izinkan popup untuk membuat PDF.');return;}
+    const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    w.document.open();
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Jadwal Teknisi '+esc(d.bulan)+'</title><style>@page{size:landscape;margin:8mm}body{font:9px Arial,sans-serif;color:#172033}h1{font-size:17px;margin:0 0 5px}p{margin:3px 0 10px;color:#475569}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #cbd5e1;padding:3px 2px;text-align:center;overflow-wrap:anywhere}th{background:#e2e8f0;font-weight:700}th:first-child,td:first-child{width:130px;text-align:left}.tech-name{font-weight:700}.tech-meta{font-size:7px;color:#64748b}.jadwal-chip{display:inline-block;font-size:7px;padding:2px 1px;border-radius:3px}.MASUK{background:#d1fae5}.MS{background:#e2e8f0}.LIBUR{background:#fee2e2}.CUTI{background:#dbeafe}.IZIN{background:#fef3c7}.SAKIT{background:#f3e8ff}</style></head><body><h1>Jadwal Teknisi Bulanan</h1><p>PT PUTRA TIMUR JAYA · BDB1 | '+esc(label)+' | '+esc(d.group)+' | '+esc(d.divisi)+' | '+d.rows.length+' teknisi</p>'+table+'<script>window.onload=function(){setTimeout(function(){window.print()},400)};<\/script></body></html>');
+    w.document.close();
+  }
+
+  window.bukaModulJadwal=bukaModulJadwal;window.tutupModulJadwal=tutupModulJadwal;window.muatJadwalBulanan=muatJadwalBulanan;window.analisaJadwalBulanan=analisaJadwalBulanan;window.jadwalGeserBulan_=jadwalGeserBulan_;window.jadwalSetMode_=jadwalSetMode_;window.jadwalRenderMatrix_=jadwalRenderMatrix_;window.jadwalBukaEditor_=jadwalBukaEditor_;window.jadwalPilihStatus_=jadwalPilihStatus_;window.jadwalSimpanPerubahan_=jadwalSimpanPerubahan_;window.jadwalBuangPerubahan_=jadwalBuangPerubahan_;window.jadwalTutupEditor_=jadwalTutupEditor_;window.jadwalResetFilter_=jadwalResetFilter_;window.jadwalDownloadPDF_=jadwalDownloadPDF_;window.jadwalDownloadExcel_=jadwalDownloadExcel_;
 
 </script>
 </body>
