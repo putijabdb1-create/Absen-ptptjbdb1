@@ -1829,21 +1829,24 @@ function kirimAbsensi(mode) {
   function jadwalGeserBulan_(n){const el=document.getElementById('jadwalBulan');if(!el.value)el.value=jadwalBulanDefault_();const [y,m]=el.value.split('-').map(Number),d=new Date(y,m-1+n,1);el.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');muatJadwalBulanan();}
   function jadwalKunci_(idTeknisi,tanggal){return idTeknisi+'|'+tanggal;}
   function jadwalNikUnik_(nik,users){return !!nik&&users.filter(x=>String(x.nik)===String(nik)).length===1;}
-  function muatJadwalBulanan(){const bulan=document.getElementById('jadwalBulan').value;if(!bulan)return Promise.resolve();document.getElementById('jadwalMsg').textContent='Memuat jadwal...';return fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalGet',bulan})}).then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||'Gagal memuat jadwal');jadwalRowsCache=res.rows||[];jadwalRenderMatrix_();document.getElementById('jadwalMsg').textContent='Jadwal '+bulan+' berhasil dimuat.';}).catch(err=>{document.getElementById('jadwalMsg').textContent='Gagal memuat jadwal: '+err.message;});}
+  function muatJadwalBulanan(){const bulan=document.getElementById('jadwalBulan').value;if(!bulan)return Promise.resolve();document.getElementById('jadwalMsg').textContent='Memuat jadwal...';return fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalGet',bulan})}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(res=>{if(!res.ok)throw new Error(res.error||'Gagal memuat jadwal');jadwalRowsCache=res.rows||[];jadwalRenderMatrix_();document.getElementById('jadwalMsg').textContent='Jadwal '+bulan+' berhasil dimuat ('+jadwalRowsCache.length+' data).';return jadwalRowsCache;}).catch(err=>{document.getElementById('jadwalMsg').textContent='Gagal memuat jadwal: '+err.message;throw err;});}
   function jadwalRenderMatrix_(){const bulan=document.getElementById('jadwalBulan').value||jadwalBulanDefault_(),[y,m]=bulan.split('-').map(Number),last=new Date(y,m,0).getDate(),users=jadwalTeknisiTampil_(),map={};jadwalRowsCache.forEach(r=>{const k=r.idTeknisi||r.nik;map[jadwalKunci_(k,r.tanggal)]=r;});document.getElementById('jadwalJumlahTeknisi').textContent=users.length+' teknisi';let h='<thead><tr><th>Teknisi</th>';const hari=['Min','Sen','Sel','Rab','Kam','Jum','Sab'];for(let d=1;d<=last;d++){const dt=new Date(y,m-1,d);h+='<th>'+hari[dt.getDay()]+'<br>'+d+'</th>';}h+='</tr></thead><tbody>';users.forEach(u=>{h+='<tr><td><div class="tech-name">'+jadwalEsc_(u.nama)+'</div><div class="tech-meta">'+jadwalEsc_(u.nik)+' · '+jadwalEsc_(u.divisi.replace('TEKNISI_',''))+'</div></td>';for(let d=1;d<=last;d++){const t=bulan+'-'+String(d).padStart(2,'0'),idTeknisi=u.username||u.nik,key=jadwalKunci_(idTeknisi,t),r=map[key]||(jadwalNikUnik_(u.nik,USERS)?map[jadwalKunci_(u.nik,t)]:null),pending=jadwalPending_[key],status=pending?pending.status:(r?r.status:''),label=status==='MASUK'?'↓ MASUK PAGI':status==='MS'?'↓ MASUK SIANG':status||'—',cls=status||'',pendingCls=pending?' pending-save':'';h+='<td class="jadwal-cell'+pendingCls+'" '+(jadwalMode_==='edit'?'onclick="jadwalBukaEditor_(this.dataset.nik,this.dataset.nama,this.dataset.tanggal,this,this.dataset.idteknisi)" data-nik="'+jadwalEsc_(u.nik)+'" data-idteknisi="'+jadwalEsc_(u.username||u.nik)+'" data-nama="'+jadwalEsc_(u.nama)+'" data-tanggal="'+t+'"':'')+' title="'+(pending?'Belum disimpan':(r?jadwalEsc_(r.status):'Belum diatur'))+'"><span class="jadwal-chip '+cls+'">'+label+'</span></td>';}h+='</tr>';});h+='</tbody>';document.getElementById('jadwalMatrix').innerHTML=h;}
   function jadwalBukaEditor_(nik,nama,tanggal,cell,idTeknisi){
     if(jadwalMode_!=='edit')return;
-    const u=USERS.find(x=>x.nik===nik),r=jadwalRowsCache.find(x=>x.nik===nik&&x.tanggal===tanggal);
+    const u=USERS.find(x=>String(x.username)===String(idTeknisi))||USERS.find(x=>x.nik===nik&&x.nama===nama);
     jadwalEditing_={nik,nama,tanggal,idTeknisi:idTeknisi||(u?u.username:nik),divisi:u?u.divisi:'',area:(u?jadwalAreaNorm_(u.defaultArea):[]).find(a=>(JADWAL_GROUPS_[document.getElementById('jadwalGroup').value]||JADWAL_GROUPS_.ALL).includes(a))||'CMI'};
     document.getElementById('jadwalEditorNama').textContent=nama+' · '+nik;
     document.getElementById('jadwalEditorTanggal').textContent=tanggal;
     const el=document.getElementById('jadwalCellEditor');el.style.display='block';
     const rect=cell?cell.getBoundingClientRect():{left:window.innerWidth/2,top:window.innerHeight/2,bottom:window.innerHeight/2};
     const w=el.offsetWidth||190,h=el.offsetHeight||245;
-    let left=rect.left+Math.min(rect.width/2,12),top=rect.bottom+4;
-    if(left+w>window.innerWidth-8)left=window.innerWidth-w-8;
-    if(top+h>window.innerHeight-8)top=Math.max(8,rect.top-h-4);
-    el.style.left=Math.max(8,left)+'px';el.style.top=Math.max(8,top)+'px';
+    // Popup menempel di sisi sel yang diklik; pindah ke kiri bila sisi kanan sempit.
+    let left=rect.right+6, top=rect.top;
+    if(left+w>window.innerWidth-8) left=rect.left-w-6;
+    if(left<8) left=Math.min(window.innerWidth-w-8,Math.max(8,rect.left));
+    if(top+h>window.innerHeight-8) top=window.innerHeight-h-8;
+    if(top<8) top=8;
+    el.style.left=Math.round(left)+'px';el.style.top=Math.round(top)+'px';
   }
 
   function jadwalUpdateSaveBar_(){
@@ -1875,11 +1878,13 @@ function kirimAbsensi(mode) {
     fetch(FETCH_URL_WEB_APP,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({mode:'jadwalSave',items:items,editor:(typeof currentAdmin!=='undefined'&&currentAdmin)?currentAdmin.nama:'Admin/SPV'})})
     .then(async r=>{const raw=await r.text();let res;try{res=JSON.parse(raw);}catch(_){throw new Error('Server tidak mengirim JSON. Periksa Code.gs dan deployment Web App.');}if(!r.ok)throw new Error('HTTP '+r.status);if(!res.ok)throw new Error(res.error||'Server menolak penyimpanan.');return res;})
     .then(res=>{
-      jadwalPending_={};jadwalUpdateSaveBar_();
-      msg.textContent=res.message||items.length+' perubahan berhasil disimpan.';
+      msg.textContent=res.message||items.length+' perubahan berhasil disimpan. Memuat ulang jadwal...';
       return muatJadwalBulanan();
     })
-    .then(()=>{msg.textContent='Perubahan tersimpan. Jadwal lain yang tidak diedit tetap seperti semula.';})
+    .then(()=>{
+      jadwalPending_={};jadwalUpdateSaveBar_();jadwalRenderMatrix_();
+      msg.textContent='Perubahan tersimpan dan berhasil dimuat kembali. Jadwal lain tetap seperti semula.';
+    })
     .catch(err=>{msg.textContent='GAGAL SIMPAN: '+err.message+' — perubahan sementara tetap ditahan, belum dibuang.';})
     .finally(()=>{btn.disabled=false;btn.textContent='Simpan Perubahan';});
   }
