@@ -451,6 +451,51 @@
           <button type="button" class="dash-logout" onclick="logoutAdmin()">Keluar ↗</button>
         </div>
         <div id="adminWelcome" class="dash-subtitle"></div>
+        <div class="filter-actions" style="margin:10px 0 14px;">
+          <button type="button" class="btn btn-rekap" onclick="bukaModulJadwal()">📅 Jadwal Teknisi</button>
+          <button type="button" class="btn" style="background:#e5e7eb;color:#1f2937" onclick="tutupModulJadwal()">Kembali ke Dashboard</button>
+        </div>
+        <section id="modulJadwalTeknisi" class="dash-panel" style="display:none;">
+          <div class="panel-title"><span class="panel-icon">🗓️</span> Pengaturan Jadwal Teknisi</div>
+          <p class="small">Atur jadwal bulanan per teknisi. Pilih Divisi dan Area terlebih dahulu. Perubahan jadwal langsung tersimpan dan tercatat pada log.</p>
+          <div class="filter-grid">
+            <div><label for="jadwalBulan">Bulan Jadwal</label><input type="month" id="jadwalBulan"></div>
+            <div><label for="jadwalDivisi">Divisi</label><select id="jadwalDivisi"><option value="">Pilih Divisi</option></select></div>
+            <div><label for="jadwalArea">Area</label><select id="jadwalArea"><option value="">Pilih Area</option></select></div>
+            <div style="grid-column:1/-1"><label for="jadwalTeknisi">Pilih Teknisi (bisa lebih dari satu)</label><select id="jadwalTeknisi" multiple size="6"></select><small class="small">Gunakan Ctrl (Windows) untuk memilih beberapa teknisi.</small></div>
+          </div>
+          <div class="dash-panel" style="background:#f8fafc;margin-top:12px">
+            <div class="panel-title">Jadwal Manual</div>
+            <div class="filter-grid">
+              <div><label for="jadwalTanggal">Tanggal</label><input type="date" id="jadwalTanggal"></div>
+              <div><label for="jadwalStatus">Status Jadwal</label><select id="jadwalStatus"><option value="MASUK">MASUK</option><option value="MS">MS – MASUK SIANG</option><option value="LIBUR">LIBUR</option><option value="CUTI">CUTI</option><option value="IZIN">IZIN</option><option value="SAKIT">SAKIT</option></select></div>
+              <div><label for="jadwalJamMulai">Jam Mulai (opsional)</label><input type="time" id="jadwalJamMulai"></div>
+              <div><label for="jadwalJamSelesai">Jam Selesai (opsional)</label><input type="time" id="jadwalJamSelesai"></div>
+            </div>
+            <button class="btn btn-rekap" type="button" id="jadwalManualBtn" onclick="simpanJadwalManual()">Simpan Jadwal Tanggal Ini</button>
+          </div>
+          <div class="dash-panel" style="background:#f8fafc;margin-top:12px">
+            <div class="panel-title">Pola Berulang Mingguan</div>
+            <p class="small">Pola diterapkan ke semua tanggal dalam bulan yang dipilih sesuai hari yang dicentang. Jadwal yang sudah ada pada teknisi dan tanggal yang sama akan diperbarui.</p>
+            <div class="filter-grid">
+              <div><label for="jadwalPolaStatus">Status Pola</label><select id="jadwalPolaStatus"><option value="MASUK">MASUK</option><option value="MS">MS – MASUK SIANG</option><option value="LIBUR">LIBUR</option><option value="CUTI">CUTI</option><option value="IZIN">IZIN</option><option value="SAKIT">SAKIT</option></select></div>
+              <div><label for="jadwalPolaMulai">Jam Mulai (opsional)</label><input type="time" id="jadwalPolaMulai"></div>
+              <div><label for="jadwalPolaSelesai">Jam Selesai (opsional)</label><input type="time" id="jadwalPolaSelesai"></div>
+            </div>
+            <div id="jadwalHariPola" style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0;font-size:13px">
+              <label><input type="checkbox" value="1" checked> Sen</label><label><input type="checkbox" value="2" checked> Sel</label><label><input type="checkbox" value="3" checked> Rab</label><label><input type="checkbox" value="4" checked> Kam</label><label><input type="checkbox" value="5" checked> Jum</label><label><input type="checkbox" value="6"> Sab</label><label><input type="checkbox" value="0"> Min</label>
+            </div>
+            <button class="btn btn-rekap" type="button" id="jadwalPolaBtn" onclick="terapkanPolaJadwal()">Terapkan Pola ke Bulan Ini</button>
+          </div>
+          <div class="filter-actions" style="margin-top:12px"><button class="btn btn-download" type="button" onclick="muatJadwalBulanan()">↻ Muat Jadwal Bulanan</button></div>
+          <div id="jadwalMsg" class="small" style="margin:8px 0"></div>
+          <div class="panel-title" style="margin-top:14px">Daftar Jadwal Bulan Terpilih</div>
+          <div id="jadwalTableWrap" class="table-scroll"></div>
+          <div class="panel-title" style="margin-top:18px">Analisa Jadwal vs Absensi</div>
+          <p class="small">BELUM ABSEN bukan otomatis mangkir. Penetapan mangkir tetap mengikuti kebijakan perusahaan.</p>
+          <button class="btn btn-rekap" type="button" onclick="analisaJadwalBulanan()">Analisa Jadwal Bulan Ini</button>
+          <div id="jadwalAnalisaWrap" class="table-scroll" style="margin-top:10px"></div>
+        </section>
         <div class="kpi-grid">
           <div class="admin-kpi"><div>👷 Total Teknisi</div><strong id="kpiTotal">0</strong><small>Teknisi terdaftar</small></div>
           <div class="admin-kpi kpi-masuk"><div>✅ Masuk</div><strong id="kpiMasuk">0</strong><small>Total catatan masuk</small></div>
@@ -1735,6 +1780,98 @@ function kirimAbsensi(mode) {
   window.bukaEvidence = bukaEvidence;
   window.tutupEvidence = tutupEvidence;
   window.downloadRekapHarianPNG = downloadRekapHarianPNG;
+
+
+  // ================= MODUL JADWAL TEKNISI V1 (ADDITIVE) =================
+  let jadwalRowsCache = [];
+  function jadwalBulanDefault_(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); }
+  function jadwalAreaNorm_(v){ return String(v||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean).map(x=>x==="BT"?"BTJ":x); }
+  function bukaModulJadwal(){
+    document.getElementById("modulJadwalTeknisi").style.display="block";
+    document.getElementById("modulJadwalTeknisi").scrollIntoView({behavior:"smooth",block:"start"});
+    jadwalInitFilter_(); muatJadwalBulanan();
+  }
+  function tutupModulJadwal(){ document.getElementById("modulJadwalTeknisi").style.display="none"; }
+  function jadwalInitFilter_(){
+    const bulan=document.getElementById("jadwalBulan"); if(!bulan.value) bulan.value=jadwalBulanDefault_();
+    const div=document.getElementById("jadwalDivisi"), old=div.value;
+    const divisi=[...new Set(USERS.filter(u=>u.divisi && u.divisi.indexOf("TEKNISI_")===0).map(u=>u.divisi))].sort();
+    div.innerHTML='<option value="">Pilih Divisi</option>'+divisi.map(v=>'<option value="'+jadwalEsc_(v)+'">'+jadwalEsc_(v)+'</option>').join("");
+    if(divisi.includes(old)) div.value=old;
+    div.onchange=jadwalIsiArea_;
+    document.getElementById("jadwalArea").onchange=jadwalIsiTeknisi_;
+    jadwalIsiArea_();
+  }
+  function jadwalIsiArea_(){
+    const d=document.getElementById("jadwalDivisi").value, users=USERS.filter(u=>u.divisi===d);
+    const areas=[...new Set(users.flatMap(u=>jadwalAreaNorm_(u.defaultArea)))].sort();
+    const el=document.getElementById("jadwalArea"); el.innerHTML='<option value="">Pilih Area</option>'+areas.map(a=>'<option value="'+jadwalEsc_(a)+'">'+jadwalEsc_(a)+'</option>').join("");
+    jadwalIsiTeknisi_();
+  }
+  function jadwalIsiTeknisi_(){
+    const d=document.getElementById("jadwalDivisi").value, a=document.getElementById("jadwalArea").value;
+    const users=USERS.filter(u=>u.divisi===d && jadwalAreaNorm_(u.defaultArea).includes(a)).sort((x,y)=>x.nama.localeCompare(y.nama));
+    document.getElementById("jadwalTeknisi").innerHTML=users.map(u=>'<option value="'+jadwalEsc_(u.nik)+'" data-nama="'+jadwalEsc_(u.nama)+'">'+jadwalEsc_(u.nama)+' ('+jadwalEsc_(u.nik)+')</option>').join("");
+  }
+  function jadwalEsc_(v){ return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+  function jadwalPilihanTeknisi_(){ return [...document.getElementById("jadwalTeknisi").selectedOptions].map(o=>({nik:o.value,nama:o.dataset.nama})); }
+  function jadwalKirim_(items,btnId){
+    const msg=document.getElementById("jadwalMsg"), btn=btnId?document.getElementById(btnId):null;
+    if(btn) btn.disabled=true; msg.textContent="Menyimpan jadwal...";
+    return fetch(FETCH_URL_WEB_APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({mode:"jadwalSave",items:items,editor:currentAdmin?currentAdmin.nama:"Admin/SPV"})})
+      .then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||"Gagal menyimpan.");msg.textContent=res.message||"Jadwal tersimpan.";return muatJadwalBulanan();})
+      .catch(err=>{msg.textContent="Gagal: "+err.message;}).finally(()=>{if(btn)btn.disabled=false;});
+  }
+  function simpanJadwalManual(){
+    const tanggal=document.getElementById("jadwalTanggal").value, status=document.getElementById("jadwalStatus").value, tech=jadwalPilihanTeknisi_();
+    const divisi=document.getElementById("jadwalDivisi").value, area=document.getElementById("jadwalArea").value;
+    if(!tanggal||!tech.length||!divisi||!area){document.getElementById("jadwalMsg").textContent="Pilih tanggal, divisi, area, dan minimal satu teknisi.";return;}
+    const items=tech.map(t=>({tanggal,nik:t.nik,nama:t.nama,divisi,area,status,jamMulai:document.getElementById("jadwalJamMulai").value,jamSelesai:document.getElementById("jadwalJamSelesai").value,pola:"MANUAL"}));
+    jadwalKirim_(items,"jadwalManualBtn");
+  }
+  function terapkanPolaJadwal(){
+    const bulan=document.getElementById("jadwalBulan").value, tech=jadwalPilihanTeknisi_(), divisi=document.getElementById("jadwalDivisi").value, area=document.getElementById("jadwalArea").value;
+    const days=[...document.querySelectorAll("#jadwalHariPola input:checked")].map(x=>Number(x.value));
+    if(!bulan||!tech.length||!divisi||!area||!days.length){document.getElementById("jadwalMsg").textContent="Pilih bulan, divisi, area, teknisi, dan minimal satu hari pola.";return;}
+    const [yy,mm]=bulan.split("-").map(Number), last=new Date(yy,mm,0).getDate(), items=[];
+    for(let day=1;day<=last;day++){const dt=new Date(yy,mm-1,day);if(days.includes(dt.getDay())){const tanggal=bulan+"-"+String(day).padStart(2,"0");tech.forEach(t=>items.push({tanggal,nik:t.nik,nama:t.nama,divisi,area,status:document.getElementById("jadwalPolaStatus").value,jamMulai:document.getElementById("jadwalPolaMulai").value,jamSelesai:document.getElementById("jadwalPolaSelesai").value,pola:"MINGGUAN"}));}}
+    if(items.length>500){document.getElementById("jadwalMsg").textContent="Jumlah jadwal lebih dari 500. Kurangi pilihan teknisi atau hari pola.";return;}
+    jadwalKirim_(items,"jadwalPolaBtn");
+  }
+  function muatJadwalBulanan(){
+    const bulan=document.getElementById("jadwalBulan").value; if(!bulan)return Promise.resolve();
+    document.getElementById("jadwalMsg").textContent="Memuat jadwal...";
+    return fetch(FETCH_URL_WEB_APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({mode:"jadwalGet",bulan})})
+      .then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||"Gagal memuat jadwal.");jadwalRowsCache=res.rows||[];jadwalRenderTable_();document.getElementById("jadwalMsg").textContent="Total "+jadwalRowsCache.length+" jadwal pada "+bulan+".";})
+      .catch(err=>{document.getElementById("jadwalMsg").textContent="Gagal memuat: "+err.message;});
+  }
+  function jadwalRenderTable_(){
+    const wrap=document.getElementById("jadwalTableWrap");
+    if(!jadwalRowsCache.length){wrap.innerHTML='<div class="small">Belum ada jadwal pada bulan ini.</div>';return;}
+    let h='<table><thead><tr><th>Tanggal</th><th>Nama</th><th>Divisi</th><th>Area</th><th>Jadwal</th><th>Jam</th><th>Pola</th><th>Aksi</th></tr></thead><tbody>';
+    jadwalRowsCache.sort((a,b)=>a.tanggal.localeCompare(b.tanggal)||a.nama.localeCompare(b.nama)).forEach((r,i)=>{h+='<tr><td>'+jadwalEsc_(r.tanggal)+'</td><td>'+jadwalEsc_(r.nama)+'</td><td>'+jadwalEsc_(r.divisi)+'</td><td>'+jadwalEsc_(r.area)+'</td><td>'+jadwalEsc_(r.status)+'</td><td>'+jadwalEsc_([r.jamMulai,r.jamSelesai].filter(Boolean).join(" - "))+'</td><td>'+jadwalEsc_(r.pola)+'</td><td><button type="button" class="btn" style="width:auto;margin:0;padding:6px 9px;background:#e5e7eb;color:#111827" onclick="editJadwalDariTabel('+i+')">Edit</button></td></tr>';});
+    wrap.innerHTML=h+'</tbody></table>';
+  }
+  function editJadwalDariTabel(i){
+    const r=jadwalRowsCache[i]; if(!r)return;
+    document.getElementById("jadwalDivisi").value=r.divisi; jadwalIsiArea_(); document.getElementById("jadwalArea").value=r.area; jadwalIsiTeknisi_();
+    [...document.getElementById("jadwalTeknisi").options].forEach(o=>o.selected=o.value===r.nik);
+    document.getElementById("jadwalTanggal").value=r.tanggal; document.getElementById("jadwalStatus").value=r.status;
+    document.getElementById("jadwalJamMulai").value=r.jamMulai||""; document.getElementById("jadwalJamSelesai").value=r.jamSelesai||"";
+    document.getElementById("jadwalMsg").textContent="Mode edit: ubah data lalu klik Simpan Jadwal Tanggal Ini.";
+    document.getElementById("jadwalTanggal").scrollIntoView({behavior:"smooth",block:"center"});
+  }
+  function analisaJadwalBulanan(){
+    const bulan=document.getElementById("jadwalBulan").value;if(!bulan)return;
+    const [y,m]=bulan.split("-").map(Number),from=bulan+"-01",to=bulan+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"),wrap=document.getElementById("jadwalAnalisaWrap");
+    wrap.innerHTML='<div class="small">Menganalisa...</div>';
+    fetch(FETCH_URL_WEB_APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({mode:"jadwalAnalyze",from,to})}).then(r=>r.json()).then(res=>{if(!res.ok)throw new Error(res.error||"Analisa gagal.");if(!res.rows.length){wrap.innerHTML='<div class="small">Belum ada jadwal untuk dianalisa.</div>';return;}let h='<table><thead><tr><th>Tanggal</th><th>Nama</th><th>Jadwal</th><th>Aktual</th><th>Masuk</th><th>Pulang</th><th>Hasil</th></tr></thead><tbody>';res.rows.forEach(r=>{h+='<tr><td>'+jadwalEsc_(r.tanggal)+'</td><td>'+jadwalEsc_(r.nama)+'</td><td>'+jadwalEsc_(r.jadwal)+'</td><td>'+jadwalEsc_(r.aktual||'-')+'</td><td>'+jadwalEsc_(r.jamMasuk||'-')+'</td><td>'+jadwalEsc_(r.jamPulang||'-')+'</td><td>'+jadwalEsc_(r.hasil)+'</td></tr>';});wrap.innerHTML=h+'</tbody></table>';}).catch(err=>{wrap.textContent="Analisa gagal: "+err.message;});
+  }
+  window.bukaModulJadwal=bukaModulJadwal; window.tutupModulJadwal=tutupModulJadwal;
+  window.simpanJadwalManual=simpanJadwalManual; window.terapkanPolaJadwal=terapkanPolaJadwal;
+  window.muatJadwalBulanan=muatJadwalBulanan; window.analisaJadwalBulanan=analisaJadwalBulanan;
+  window.editJadwalDariTabel=editJadwalDariTabel;
+
 </script>
 </body>
 </html>
