@@ -904,6 +904,7 @@
     }
 
     currentUser = found;
+    simpanSesiABSEN_("teknisi", found);
 
     // set divisi & nama sesuai user
     divisiSelect.value = currentUser.divisi;
@@ -937,6 +938,7 @@
   }
 
   function handleLogout() {
+    hapusSesiABSEN_();
     currentUser = null;
     loginUserInp.value = "";
     loginPassInp.value = "";
@@ -1296,6 +1298,7 @@ function kirimAbsensi(mode) {
     }
 
     currentAdmin = found;
+    simpanSesiABSEN_("admin", found);
     document.getElementById("adminWelcome").textContent =
       "Login sebagai " + found.nama + " (" + found.divisi + "). Data teknisi mengikuti daftar user yang ada.";
     document.getElementById("loginSection").style.display = "none";
@@ -1310,6 +1313,7 @@ function kirimAbsensi(mode) {
   }
 
   function logoutAdmin() {
+    hapusSesiABSEN_();
     currentAdmin = null;
     document.getElementById("adminUser").value = "";
     document.getElementById("adminPass").value = "";
@@ -1318,6 +1322,91 @@ function kirimAbsensi(mode) {
     document.getElementById("adminLoginSection").style.display = "none";
     document.getElementById("dashboardMsg").textContent = "";
     document.getElementById("dashboardTableWrap").innerHTML = "";
+  }
+
+  // ===== SESI LOGIN: bertahan saat refresh, otomatis berakhir setelah 1 jam tidak aktif =====
+  const ABSEN_SESSION_KEY_ = "PTJ_ABSEN_SESSION_V14";
+  const ABSEN_IDLE_LIMIT_ = 60 * 60 * 1000; // 1 jam
+  let absenIdleTimer_ = null;
+  function simpanSesiABSEN_(role, user) {
+    try {
+      const data = { role: role, username: user.username, lastActivity: Date.now() };
+      sessionStorage.setItem(ABSEN_SESSION_KEY_, JSON.stringify(data));
+    } catch (e) { console.warn("Sesi browser tidak dapat disimpan", e); }
+    mulaiPantauAktivitasABSEN_();
+  }
+  function hapusSesiABSEN_() {
+    try { sessionStorage.removeItem(ABSEN_SESSION_KEY_); } catch (e) {}
+    if (absenIdleTimer_) clearTimeout(absenIdleTimer_);
+    absenIdleTimer_ = null;
+  }
+  function bacaSesiABSEN_() {
+    try {
+      const raw = sessionStorage.getItem(ABSEN_SESSION_KEY_);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function perbaruiAktivitasABSEN_() {
+    const s = bacaSesiABSEN_();
+    if (!s) return;
+    s.lastActivity = Date.now();
+    try { sessionStorage.setItem(ABSEN_SESSION_KEY_, JSON.stringify(s)); } catch (e) {}
+    jadwalkanAkhirSesiABSEN_();
+  }
+  function akhiriSesiKarenaIdleABSEN_() {
+    const s = bacaSesiABSEN_();
+    if (!s) return;
+    const userName = s.username || "";
+    hapusSesiABSEN_();
+    if (s.role === "admin" && currentAdmin) logoutAdmin();
+    else if (s.role === "teknisi" && currentUser) handleLogout();
+    else { currentAdmin = null; currentUser = null; }
+    alert("Sesi Anda berakhir karena tidak ada aktivitas selama lebih dari 1 jam. Silakan login kembali.");
+  }
+  function jadwalkanAkhirSesiABSEN_() {
+    if (absenIdleTimer_) clearTimeout(absenIdleTimer_);
+    const s = bacaSesiABSEN_();
+    if (!s) return;
+    const sisa = ABSEN_IDLE_LIMIT_ - (Date.now() - Number(s.lastActivity || 0));
+    if (sisa <= 0) { akhiriSesiKarenaIdleABSEN_(); return; }
+    absenIdleTimer_ = setTimeout(akhiriSesiKarenaIdleABSEN_, sisa);
+  }
+  function mulaiPantauAktivitasABSEN_() {
+    ["click", "keydown", "mousemove", "mousedown", "touchstart", "scroll", "wheel"].forEach(ev => {
+      document.addEventListener(ev, perbaruiAktivitasABSEN_, { passive: true });
+    });
+    jadwalkanAkhirSesiABSEN_();
+  }
+  function pulihkanSesiABSEN_() {
+    const s = bacaSesiABSEN_();
+    if (!s) return;
+    if (!s.lastActivity || Date.now() - Number(s.lastActivity) >= ABSEN_IDLE_LIMIT_) {
+      hapusSesiABSEN_();
+      alert("Sesi Anda telah berakhir karena tidak ada aktivitas lebih dari 1 jam. Silakan login kembali.");
+      return;
+    }
+    const found = USERS.find(u => u.username === s.username);
+    if (!found) { hapusSesiABSEN_(); return; }
+    if (s.role === "admin" && isAdminRole(found.divisi)) {
+      currentAdmin = found;
+      document.getElementById("adminWelcome").textContent = "Login sebagai " + found.nama + " (" + found.divisi + "). Data teknisi mengikuti daftar user yang ada.";
+      document.getElementById("loginSection").style.display = "none";
+      document.getElementById("adminLoginSection").style.display = "none";
+      document.getElementById("adminDashboard").style.display = "block";
+      document.getElementById("absenSection").style.display = "none";
+      document.getElementById("loginInfo").style.display = "none";
+      document.getElementById("logoutBtn").style.display = "none";
+      siapkanFilterDashboard(); siapkanFormStatusAdmin(); muatDashboard();
+    } else if (s.role === "teknisi") {
+      currentUser = found;
+      divisiSelect.value = found.divisi; refreshNamaOptions();
+      for (let i=0;i<namaSelect.options.length;i++) if (namaSelect.options[i].value === found.nama) { namaSelect.selectedIndex=i; break; }
+      onNamaChange(); areaInput.value = found.defaultArea || "";
+      loginInfo.style.display = "block"; loginInfo.textContent = "Login sebagai: " + found.nama + " (" + found.divisi + ")";
+      loginSection.style.display = "none"; absenSection.style.display = "block"; logoutBtn.style.display = "block";
+      setDefaultRekapDates();
+    } else { hapusSesiABSEN_(); return; }
+    mulaiPantauAktivitasABSEN_();
   }
 
   function daftarTeknisiDashboard() {
@@ -2108,6 +2197,8 @@ function kirimAbsensi(mode) {
 
   window.bukaModulJadwal=bukaModulJadwal;window.tutupModulJadwal=tutupModulJadwal;window.muatJadwalBulanan=muatJadwalBulanan;window.analisaJadwalBulanan=analisaJadwalBulanan;window.jadwalGeserBulan_=jadwalGeserBulan_;window.jadwalSetMode_=jadwalSetMode_;window.jadwalRenderMatrix_=jadwalRenderMatrix_;window.jadwalBukaEditor_=jadwalBukaEditor_;window.jadwalPilihStatus_=jadwalPilihStatus_;window.jadwalSimpanPerubahan_=jadwalSimpanPerubahan_;window.jadwalKosongkanSelAktif_=jadwalKosongkanSelAktif_;window.jadwalSalinDariCell_=jadwalSalinDariCell_;window.jadwalBatalSalin_=jadwalBatalSalin_;window.jadwalKlikCell_=jadwalKlikCell_;window.jadwalBuangPerubahan_=jadwalBuangPerubahan_;window.jadwalTutupEditor_=jadwalTutupEditor_;window.jadwalResetFilter_=jadwalResetFilter_;window.jadwalDownloadPDF_=jadwalDownloadPDF_;window.jadwalDownloadExcel_=jadwalDownloadExcel_;
 
+  // Pulihkan login setelah seluruh modul dan fungsi siap.
+  pulihkanSesiABSEN_();
 </script>
 </body>
 </html>
